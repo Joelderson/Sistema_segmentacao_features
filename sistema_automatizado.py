@@ -6,6 +6,7 @@ import re
 import shutil
 import sys
 import pandas as pd
+import stat
 
 # Variável global para armazenar o caminho do arquivo
 definir_caminho = {'arquivo': None, 'pasta': None, 'tipo': None}
@@ -149,23 +150,87 @@ def baixar_dados():
 
 def resetar_dados():
     """Apaga todas as pastas de resultados e reinicia o processo do zero automaticamente, sem perguntar ao usuário"""
+    import time
+    
     # Lista de pastas para apagar
     pastas_para_apagar = [
         "resultados_segmentos",
         "features_extraidas", 
         "dados_convertidos_csv"
     ]
-    # Apaga cada pasta
+    
+    # Função para remover pasta com múltiplas tentativas
+    def remover_pasta_segura(caminho_pasta, max_tentativas=3):
+        if not os.path.exists(caminho_pasta):
+            return True
+            
+        for tentativa in range(max_tentativas):
+            try:
+                # Primeiro tenta remover arquivos individualmente
+                if os.path.exists(caminho_pasta):
+                    for root, dirs, files in os.walk(caminho_pasta, topdown=False):
+                        for file in files:
+                            try:
+                                file_path = os.path.join(root, file)
+                                os.chmod(file_path, 0o777)  # Remove restrições de permissão
+                                os.remove(file_path)
+                            except Exception as e:
+                                print(f"Aviso: Não foi possível remover arquivo {file_path}: {e}")
+                        
+                        # Remove diretórios vazios
+                        for dir_name in dirs:
+                            try:
+                                dir_path = os.path.join(root, dir_name)
+                                os.chmod(dir_path, 0o777)
+                                os.rmdir(dir_path)
+                            except Exception as e:
+                                print(f"Aviso: Não foi possível remover diretório {dir_path}: {e}")
+                    
+                    # Remove o diretório principal
+                    os.chmod(caminho_pasta, 0o777)
+                    os.rmdir(caminho_pasta)
+                    return True
+                    
+            except PermissionError as e:
+                if tentativa < max_tentativas - 1:
+                    print(f"Tentativa {tentativa + 1}: Aguardando liberação de permissões...")
+                    time.sleep(2)  # Aguarda 2 segundos antes de tentar novamente
+                    continue
+                else:
+                    print(f"Erro: Não foi possível remover {caminho_pasta} após {max_tentativas} tentativas: {e}")
+                    return False
+            except Exception as e:
+                print(f"Erro inesperado ao remover {caminho_pasta}: {e}")
+                return False
+        
+        return False
+    
+    # Apaga cada pasta com tratamento de erro
+    sucesso_total = True
     for pasta in pastas_para_apagar:
-        if os.path.exists(pasta):
-            shutil.rmtree(pasta)
+        print(f"Removendo pasta: {pasta}")
+        if not remover_pasta_segura(pasta):
+            sucesso_total = False
+            messagebox.showwarning("Aviso", f"Não foi possível remover completamente a pasta '{pasta}'. Alguns arquivos podem ter permanecido.")
+    
     # Resetar variáveis globais
     definir_caminho['arquivo'] = None
     definir_caminho['pasta'] = None
     definir_caminho['tipo'] = None
     atualizar_label_selecionado()
-    # Reinicia o processo completo automaticamente
-    reiniciar_processo_completo()
+    
+    if sucesso_total:
+        # Reinicia o processo completo automaticamente
+        reiniciar_processo_completo()
+    else:
+        messagebox.showwarning("Aviso", 
+                             "Algumas pastas não puderam ser completamente removidas.\n"
+                             "O sistema tentará continuar, mas pode haver inconsistências.")
+        # Tenta reiniciar mesmo assim
+        try:
+            reiniciar_processo_completo()
+        except Exception as e:
+            messagebox.showerror("Erro", f"Erro ao reiniciar processo: {e}")
 
 def reiniciar_processo_completo():
     """Reinicia o processo completo de conversão, segmentação e extração de features"""
@@ -249,6 +314,7 @@ def resetar_dados_completo():
 
 def resetar_dados_automatico():
     """Apaga todas as pastas de resultados automaticamente (sem interface gráfica)"""
+    import time
     
     print("=== RESETANDO DADOS ===")
     print("Atenção: Esta operação irá apagar TODOS os dados processados!")
@@ -268,23 +334,72 @@ def resetar_dados_automatico():
     
     print("\nApagando pastas...")
     
-    # Apaga cada pasta
-    for pasta in pastas_para_apagar:
-        if os.path.exists(pasta):
+    # Função para remover pasta com múltiplas tentativas
+    def remover_pasta_segura(caminho_pasta, max_tentativas=3):
+        if not os.path.exists(caminho_pasta):
+            return True
+            
+        for tentativa in range(max_tentativas):
             try:
-                shutil.rmtree(pasta)
-                print(f"✓ Pasta '{pasta}' apagada com sucesso")
+                # Primeiro tenta remover arquivos individualmente
+                if os.path.exists(caminho_pasta):
+                    for root, dirs, files in os.walk(caminho_pasta, topdown=False):
+                        for file in files:
+                            try:
+                                file_path = os.path.join(root, file)
+                                os.chmod(file_path, 0o777)  # Remove restrições de permissão
+                                os.remove(file_path)
+                            except Exception as e:
+                                print(f"  Aviso: Não foi possível remover arquivo {file_path}: {e}")
+                        
+                        # Remove diretórios vazios
+                        for dir_name in dirs:
+                            try:
+                                dir_path = os.path.join(root, dir_name)
+                                os.chmod(dir_path, 0o777)
+                                os.rmdir(dir_path)
+                            except Exception as e:
+                                print(f"  Aviso: Não foi possível remover diretório {dir_path}: {e}")
+                    
+                    # Remove o diretório principal
+                    os.chmod(caminho_pasta, 0o777)
+                    os.rmdir(caminho_pasta)
+                    return True
+                    
+            except PermissionError as e:
+                if tentativa < max_tentativas - 1:
+                    print(f"  Tentativa {tentativa + 1}: Aguardando liberação de permissões...")
+                    time.sleep(2)  # Aguarda 2 segundos antes de tentar novamente
+                    continue
+                else:
+                    print(f"  Erro: Não foi possível remover {caminho_pasta} após {max_tentativas} tentativas: {e}")
+                    return False
             except Exception as e:
-                print(f"✗ Erro ao apagar pasta '{pasta}': {e}")
+                print(f"  Erro inesperado ao remover {caminho_pasta}: {e}")
                 return False
+        
+        return False
+    
+    # Apaga cada pasta com tratamento de erro
+    sucesso_total = True
+    for pasta in pastas_para_apagar:
+        print(f"Removendo pasta: {pasta}")
+        if not remover_pasta_segura(pasta):
+            sucesso_total = False
+            print(f"✗ Erro ao apagar pasta '{pasta}'")
         else:
-            print(f"ℹ Pasta '{pasta}' não existe")
+            print(f"✓ Pasta '{pasta}' apagada com sucesso")
     
-    print("\n=== DADOS RESETADOS COM SUCESSO ===")
-    print("Todas as pastas de resultados foram apagadas.")
-    print("O sistema está pronto para processar novos dados do zero.")
+    if sucesso_total:
+        print("\n=== DADOS RESETADOS COM SUCESSO ===")
+        print("Todas as pastas de resultados foram apagadas.")
+        print("O sistema está pronto para processar novos dados do zero.")
+    else:
+        print("\n=== RESET PARCIAL ===")
+        print("Algumas pastas não puderam ser completamente removidas.")
+        print("O sistema tentará continuar, mas pode haver inconsistências.")
     
-    return True
+    return sucesso_total
 
 def reiniciar_processo_automatico():
     """Reinicia o processo de segmentação e extração de features automaticamente"""
@@ -443,6 +558,59 @@ def extrair_features():
             messagebox.showerror("Erro ao baixar features", str(e))
 
     botao_baixar_features.config(command=baixar_features)
+
+def verificar_e_corrigir_permissoes():
+    """Verifica e corrige permissões de diretórios do sistema"""
+    
+    diretorios_sistema = [
+        "resultados_segmentos",
+        "features_extraidas", 
+        "dados_convertidos_csv",
+        "dados_aumentados",
+        "dados_carregados",
+        "segmentos_com_janelamento"
+    ]
+    
+    print("=== VERIFICANDO PERMISSÕES DE DIRETÓRIOS ===")
+    
+    for diretorio in diretorios_sistema:
+        if os.path.exists(diretorio):
+            try:
+                # Verifica permissões atuais
+                stat_info = os.stat(diretorio)
+                modo_atual = stat_info.st_mode
+                
+                # Define permissões desejadas (leitura, escrita e execução para todos)
+                modo_desejado = stat.S_IRWXU | stat.S_IRWXG | stat.S_IRWXO
+                
+                if modo_atual != modo_desejado:
+                    print(f"Corrigindo permissões de: {diretorio}")
+                    os.chmod(diretorio, modo_desejado)
+                    
+                    # Aplica permissões recursivamente para subdiretórios e arquivos
+                    for root, dirs, files in os.walk(diretorio):
+                        try:
+                            os.chmod(root, modo_desejado)
+                        except Exception as e:
+                            print(f"  Aviso: Não foi possível corrigir permissões de {root}: {e}")
+                        
+                        for file in files:
+                            try:
+                                file_path = os.path.join(root, file)
+                                os.chmod(file_path, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IWGRP | stat.S_IROTH | stat.S_IWOTH)
+                            except Exception as e:
+                                print(f"  Aviso: Não foi possível corrigir permissões de {file_path}: {e}")
+                    
+                    print(f"✓ Permissões corrigidas para: {diretorio}")
+                else:
+                    print(f"✓ Permissões já estão corretas para: {diretorio}")
+                    
+            except Exception as e:
+                print(f"✗ Erro ao verificar/corrigir permissões de {diretorio}: {e}")
+        else:
+            print(f"ℹ Diretório não existe: {diretorio}")
+    
+    print("\n=== VERIFICAÇÃO DE PERMISSÕES CONCLUÍDA ===")
 
 def reposicionar_elementos(event=None):
     largura = janela.winfo_width()

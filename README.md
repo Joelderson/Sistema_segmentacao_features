@@ -98,8 +98,33 @@ python sistema_automatizado.py
 
 ### Método ReliefF
 - Seleção automática de features mais relevantes
-- Ranking de importância das features
-- Organização dos resultados por segmento
+
+## 🚨 Resolução de Problemas
+
+### Erro de Permissão no Windows
+Se você encontrar o erro `PermissionError: [WinError 5] Acesso negado`, siga estes passos:
+
+1. **Execute o script de correção de permissões**:
+```bash
+python corrigir_permissoes.py
+```
+
+2. **Para um diretório específico**:
+```bash
+python corrigir_permissoes.py resultados_segmentos
+```
+
+3. **Use o botão "Verificar Permissões" na interface gráfica**
+
+4. **Se o problema persistir**:
+   - Execute o Python como administrador
+   - Feche todos os programas que possam estar usando os arquivos
+   - Reinicie o computador
+
+### Outros Problemas Comuns
+- **Arquivo não encontrado**: Verifique se os dados estão na pasta correta
+- **Erro de encoding**: O sistema tenta automaticamente UTF-8 e Latin1
+- **Memória insuficiente**: Reduza o número de segmentos para arquivos muito grandes
 
 ## 📊 Resultados
 

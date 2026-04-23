@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 import csv
 from sklearn.preprocessing import StandardScaler
+from features_sem_relief import calcular_features_completas as calcular_features
 
 # Caminhos
 pasta_dados = os.path.join(os.getcwd(), 'dados_convertidos_csv')
@@ -298,27 +299,7 @@ def processar_pasta_completa(pasta):
     print(f"Arquivos com erro: {arquivos_erro}")
     return todas_features, nomes_segmentos, labels
 
-def calcular_features(dados):
-    """Calcula todas as features vibratórias para um conjunto de dados"""
-    return {
-        'media': np.mean(dados),
-        'desvio_padrao': np.std(dados),
-        'maximo': np.max(dados),
-        'minimo': np.min(dados),
-        'rms': np.sqrt(np.mean(dados**2)),
-        'variancia': np.var(dados),
-        'skewness': float(pd.Series(dados).skew()),
-        'kurtosis': float(pd.Series(dados).kurtosis()),
-        'pico_a_pico': np.max(dados) - np.min(dados),
-        'crest_factor': np.max(np.abs(dados)) / np.sqrt(np.mean(dados**2)) if np.sqrt(np.mean(dados**2)) != 0 else 0,
-        'shape_factor': np.sqrt(np.mean(dados**2)) / np.mean(np.abs(dados)) if np.mean(np.abs(dados)) != 0 else 0,
-        'impulse_factor': np.max(np.abs(dados)) / np.mean(np.abs(dados)) if np.mean(np.abs(dados)) != 0 else 0,
-        'margin_factor': np.max(np.abs(dados)) / np.mean(np.sqrt(np.abs(dados)))**2 if np.mean(np.sqrt(np.abs(dados))) != 0 else 0,
-        'energia': np.sum(dados**2),
-        'zero_crossings': np.sum(np.diff(np.sign(dados)) != 0),
-        'mean_abs': np.mean(np.abs(dados)),
-        'peak_to_rms': np.max(np.abs(dados)) / np.sqrt(np.mean(dados**2)) if np.sqrt(np.mean(dados**2)) != 0 else 0
-    }
+# A função calcular_features foi substituída pela importação de calcular_features_completas acima.
 
 def extrair_features_vibratorias():
     """Extrai features vibratórias de todos os segmentos CSV e Excel"""
@@ -341,16 +322,13 @@ def aplicar_relief_e_salvar():
         print("Nenhum segmento válido encontrado para extração de features.")
         return
     
-    # Define as colunas das features
-    colunas_features = [
-        'media', 'desvio_padrao', 'maximo', 'minimo', 'rms', 'variancia',
-        'skewness', 'kurtosis', 'pico_a_pico', 'crest_factor',
-        'shape_factor', 'impulse_factor', 'margin_factor', 'energia',
-        'zero_crossings', 'mean_abs', 'peak_to_rms'
-    ]
+    # Define as colunas das features dinamicamente
+    features_exemplo = calcular_features(np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]))
+    colunas_features = list(features_exemplo.keys())
     
-    # Cria DataFrame com as features
+    # Cria DataFrame com as features e converte/arredonda
     df_features = pd.DataFrame(todas_features, columns=colunas_features)
+    df_features = df_features.round(6)
     df_features['segmento'] = nomes_segmentos
     df_features['label'] = labels
     
@@ -487,25 +465,29 @@ def organizar_features_relief_por_segmento():
     pasta_relief_organizado = os.path.join(pasta_features, 'relief_organizado')
     os.makedirs(pasta_relief_organizado, exist_ok=True)
     
-    # Top features selecionadas pelo ReliefF com seus pesos (baseado no ranking)
-    top_features_relief = [
-        'minimo', 'mean_abs', 'kurtosis', 'media', 'rms', 
-        'desvio_padrao', 'pico_a_pico', 'skewness', 'energia', 'variancia'
-    ]
+    # Carrega os scores previamente salvos
+    caminho_scores_relief = os.path.join(pasta_features, 'relief_scores.csv')
+    caminho_scores_f = os.path.join(pasta_features, 'f_test_scores.csv')
     
-    # Pesos das features (baseado na importância do ReliefF - valores normalizados)
-    pesos_features = {
-        'minimo': 1.0,           # Peso máximo (feature mais importante)
-        'mean_abs': 0.95,        # Muito alta importância
-        'kurtosis': 0.90,        # Alta importância
-        'media': 0.85,           # Alta importância
-        'rms': 0.80,             # Importância alta
-        'desvio_padrao': 0.75,   # Importância alta
-        'pico_a_pico': 0.70,     # Importância média-alta
-        'skewness': 0.65,        # Importância média
-        'energia': 0.60,         # Importância média
-        'variancia': 0.55        # Importância média-baixa
-    }
+    if os.path.exists(caminho_scores_relief):
+        df_scores = pd.read_csv(caminho_scores_relief)
+        coluna_score = 'score_relief'
+    elif os.path.exists(caminho_scores_f):
+        df_scores = pd.read_csv(caminho_scores_f)
+        coluna_score = 'score_f_test'
+    else:
+        print("Scores de features não encontrados. Execute aplicar_relief_e_salvar primeiro.")
+        return
+        
+    # Pega o Top 10 features salvas
+    top_10 = df_scores.head(10)
+    top_features_relief = top_10['feature'].tolist()
+    
+    # Normaliza os pesos para o range 0.1 a 1.0 logicamente para criar o grid dinâmico
+    pesos_features = {}
+    max_score = top_10[coluna_score].max()
+    for _, row in top_10.iterrows():
+        pesos_features[row['feature']] = (row[coluna_score] / max_score) if max_score > 0 else 1.0
     
     print("Extraindo features por segmento com pesos...")
     
@@ -527,26 +509,8 @@ def organizar_features_relief_por_segmento():
                     
                     dados = np.array(dados)
                     
-                    # Calcula as features vibratórias
-                    features = {
-                        'media': np.mean(dados),
-                        'desvio_padrao': np.std(dados),
-                        'maximo': np.max(dados),
-                        'minimo': np.min(dados),
-                        'rms': np.sqrt(np.mean(dados**2)),
-                        'variancia': np.var(dados),
-                        'skewness': float(pd.Series(dados).skew()),
-                        'kurtosis': float(pd.Series(dados).kurtosis()),
-                        'pico_a_pico': np.max(dados) - np.min(dados),
-                        'crest_factor': np.max(np.abs(dados)) / np.sqrt(np.mean(dados**2)) if np.sqrt(np.mean(dados**2)) != 0 else 0,
-                        'shape_factor': np.sqrt(np.mean(dados**2)) / np.mean(np.abs(dados)) if np.mean(np.abs(dados)) != 0 else 0,
-                        'impulse_factor': np.max(np.abs(dados)) / np.mean(np.abs(dados)) if np.mean(np.abs(dados)) != 0 else 0,
-                        'margin_factor': np.max(np.abs(dados)) / np.mean(np.sqrt(np.abs(dados)))**2 if np.mean(np.sqrt(np.abs(dados))) != 0 else 0,
-                        'energia': np.sum(dados**2),
-                        'zero_crossings': np.sum(np.diff(np.sign(dados)) != 0),
-                        'mean_abs': np.mean(np.abs(dados)),
-                        'peak_to_rms': np.max(np.abs(dados)) / np.sqrt(np.mean(dados**2)) if np.sqrt(np.mean(dados**2)) != 0 else 0
-                    }
+                    # Calcula as features vibratórias importadas do módulo sem_relief
+                    features = calcular_features(dados)
                     
                     # Obtém o nome da condição (pasta)
                     condicao = os.path.basename(root)
@@ -652,10 +616,19 @@ def organizar_features_relief_por_segmento():
 def mostrar_top_features():
     """Mostra as top features selecionadas pelo ReliefF"""
     print("\n=== TOP FEATURES SELECIONADAS PELO RELIEFF ===")
-    top_features = [
-        'minimo', 'mean_abs', 'kurtosis', 'media', 'rms', 
-        'desvio_padrao', 'pico_a_pico', 'skewness', 'energia', 'variancia'
-    ]
+    # Carrega as top features ativas do csv de scores
+    caminho_scores_relief = os.path.join(pasta_features, 'relief_scores.csv')
+    caminho_scores_f = os.path.join(pasta_features, 'f_test_scores.csv')
+    
+    if os.path.exists(caminho_scores_relief):
+        df_scores = pd.read_csv(caminho_scores_relief)
+    elif os.path.exists(caminho_scores_f):
+        df_scores = pd.read_csv(caminho_scores_f)
+    else:
+        print("Scores não encontrados! Execute o pipeline novamente.")
+        return
+        
+    top_features = df_scores.head(10)['feature'].tolist()
     
     for i, feature in enumerate(top_features, 1):
         print(f"{i}. {feature}")

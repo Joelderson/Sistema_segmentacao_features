@@ -162,6 +162,6 @@ logs/
 # *.xls
 
 # Results (opcional - remova se quiser incluir resultados de exemplo)
-# resultados_segmentos/
-# features_extraidas/
-# dados_convertidos_csv/ 
+resultados_segmentos/
+features_extraidas/
+dados_convertidos_csv/ 

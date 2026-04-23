@@ -2,6 +2,12 @@ import os
 import numpy as np
 import pandas as pd
 import csv
+import scipy.stats as stats
+from scipy.signal import welch, find_peaks, hilbert
+import math
+import itertools
+import warnings
+warnings.filterwarnings("ignore")
 
 # Caminhos
 pasta_dados = os.path.join(os.getcwd(), 'dados_convertidos_csv')
@@ -86,179 +92,423 @@ def ler_dados_arquivo(caminho_arquivo):
     return dados
 
 def calcular_features_completas(dados):
-    """Calcula todas as features vibratórias para um conjunto de dados"""
-    return {
-        'media': np.mean(dados),
-        'desvio_padrao': np.std(dados),
-        'maximo': np.max(dados),
-        'minimo': np.min(dados),
-        'rms': np.sqrt(np.mean(dados**2)),
-        'variancia': np.var(dados),
-        'skewness': float(pd.Series(dados).skew()),
-        'kurtosis': float(pd.Series(dados).kurtosis()),
-        'pico_a_pico': np.max(dados) - np.min(dados),
-        'crest_factor': np.max(np.abs(dados)) / np.sqrt(np.mean(dados**2)) if np.sqrt(np.mean(dados**2)) != 0 else 0,
-        'shape_factor': np.sqrt(np.mean(dados**2)) / np.mean(np.abs(dados)) if np.mean(np.abs(dados)) != 0 else 0,
-        'impulse_factor': np.max(np.abs(dados)) / np.mean(np.abs(dados)) if np.mean(np.abs(dados)) != 0 else 0,
-        'margin_factor': np.max(np.abs(dados)) / np.mean(np.sqrt(np.abs(dados)))**2 if np.mean(np.sqrt(np.abs(dados))) != 0 else 0,
-        'energia': np.sum(dados**2),
-        'zero_crossings': np.sum(np.diff(np.sign(dados)) != 0),
-        'mean_abs': np.mean(np.abs(dados)),
-        'peak_to_rms': np.max(np.abs(dados)) / np.sqrt(np.mean(dados**2)) if np.sqrt(np.mean(dados**2)) != 0 else 0,
-        'mediana': np.median(dados),
-        'amplitude': np.max(dados) - np.min(dados),
-        'coeficiente_variacao': np.std(dados) / np.mean(dados) if np.mean(dados) != 0 else 0,
-        'range': np.max(dados) - np.min(dados),
-        'percentil_25': np.percentile(dados, 25),
-        'percentil_75': np.percentile(dados, 75),
-        'iqr': np.percentile(dados, 75) - np.percentile(dados, 25),
-        'entropia': -np.sum(np.histogram(dados, bins=min(20, len(dados)//2))[0]/len(dados) * np.log2(np.histogram(dados, bins=min(20, len(dados)//2))[0]/len(dados) + 1e-10)),
-        'autocorrelacao_lag1': np.corrcoef(dados[:-1], dados[1:])[0,1] if len(dados) > 1 else 0,
-        'autocorrelacao_lag2': np.corrcoef(dados[:-2], dados[2:])[0,1] if len(dados) > 2 else 0,
-        'autocorrelacao_lag3': np.corrcoef(dados[:-3], dados[3:])[0,1] if len(dados) > 3 else 0,
-        'autocorrelacao_lag5': np.corrcoef(dados[:-5], dados[5:])[0,1] if len(dados) > 5 else 0,
-        'autocorrelacao_lag10': np.corrcoef(dados[:-10], dados[10:])[0,1] if len(dados) > 10 else 0,
-        'fft_media': np.mean(np.abs(np.fft.fft(dados))),
-        'fft_max': np.max(np.abs(np.fft.fft(dados))),
-        'fft_std': np.std(np.abs(np.fft.fft(dados))),
-        'fft_energia': np.sum(np.abs(np.fft.fft(dados))**2),
-        'fft_centroide': np.sum(np.arange(len(dados)) * np.abs(np.fft.fft(dados))) / np.sum(np.abs(np.fft.fft(dados))) if np.sum(np.abs(np.fft.fft(dados))) != 0 else 0,
-        'fft_bandwidth': np.sqrt(np.sum((np.arange(len(dados)) - np.sum(np.arange(len(dados)) * np.abs(np.fft.fft(dados))) / np.sum(np.abs(np.fft.fft(dados))))**2 * np.abs(np.fft.fft(dados))) / np.sum(np.abs(np.fft.fft(dados)))) if np.sum(np.abs(np.fft.fft(dados))) != 0 else 0,
-        'fft_rolloff': np.percentile(np.cumsum(np.abs(np.fft.fft(dados))), 85),
-        'fft_flux': np.sum(np.abs(np.diff(np.abs(np.fft.fft(dados))))) if len(dados) > 1 else 0,
-        'fft_mfcc_1': np.mean(np.abs(np.fft.fft(dados))[:len(dados)//4]),
-        'fft_mfcc_2': np.mean(np.abs(np.fft.fft(dados))[len(dados)//4:len(dados)//2]),
-        'fft_mfcc_3': np.mean(np.abs(np.fft.fft(dados))[len(dados)//2:3*len(dados)//4]),
-        'fft_mfcc_4': np.mean(np.abs(np.fft.fft(dados))[3*len(dados)//4:]),
-        'wavelet_haar_1': np.mean(np.abs(np.diff(dados))),
-        'wavelet_haar_2': np.std(np.abs(np.diff(dados))),
-        'wavelet_haar_3': np.max(np.abs(np.diff(dados))),
-        'wavelet_haar_4': np.min(np.abs(np.diff(dados))),
-        'wavelet_haar_5': np.median(np.abs(np.diff(dados))),
-        'estatisticas_ordem_1': np.mean(dados),
-        'estatisticas_ordem_2': np.mean(dados**2),
-        'estatisticas_ordem_3': np.mean(dados**3),
-        'estatisticas_ordem_4': np.mean(dados**4),
-        'momento_central_2': np.mean((dados - np.mean(dados))**2),
-        'momento_central_3': np.mean((dados - np.mean(dados))**3),
-        'momento_central_4': np.mean((dados - np.mean(dados))**4),
-        'momento_central_5': np.mean((dados - np.mean(dados))**5),
-        'momento_central_6': np.mean((dados - np.mean(dados))**6),
-        'momento_central_7': np.mean((dados - np.mean(dados))**7),
-        'momento_central_8': np.mean((dados - np.mean(dados))**8),
-        'momento_central_9': np.mean((dados - np.mean(dados))**9),
-        'momento_central_10': np.mean((dados - np.mean(dados))**10),
-        'momento_absoluto_1': np.mean(np.abs(dados)),
-        'momento_absoluto_2': np.mean(np.abs(dados)**2),
-        'momento_absoluto_3': np.mean(np.abs(dados)**3),
-        'momento_absoluto_4': np.mean(np.abs(dados)**4),
-        'momento_absoluto_5': np.mean(np.abs(dados)**5),
-        'momento_absoluto_6': np.mean(np.abs(dados)**6),
-        'momento_absoluto_7': np.mean(np.abs(dados)**7),
-        'momento_absoluto_8': np.mean(np.abs(dados)**8),
-        'momento_absoluto_9': np.mean(np.abs(dados)**9),
-        'momento_absoluto_10': np.mean(np.abs(dados)**10),
-        'momento_central_absoluto_1': np.mean(np.abs(dados - np.mean(dados))),
-        'momento_central_absoluto_2': np.mean(np.abs(dados - np.mean(dados))**2),
-        'momento_central_absoluto_3': np.mean(np.abs(dados - np.mean(dados))**3),
-        'momento_central_absoluto_4': np.mean(np.abs(dados - np.mean(dados))**4),
-        'momento_central_absoluto_5': np.mean(np.abs(dados - np.mean(dados))**5),
-        'momento_central_absoluto_6': np.mean(np.abs(dados - np.mean(dados))**6),
-        'momento_central_absoluto_7': np.mean(np.abs(dados - np.mean(dados))**7),
-        'momento_central_absoluto_8': np.mean(np.abs(dados - np.mean(dados))**8),
-        'momento_central_absoluto_9': np.mean(np.abs(dados - np.mean(dados))**9),
-        'momento_central_absoluto_10': np.mean(np.abs(dados - np.mean(dados))**10),
-        'momento_central_absoluto_11': np.mean(np.abs(dados - np.mean(dados))**11),
-        'momento_central_absoluto_12': np.mean(np.abs(dados - np.mean(dados))**12),
-        'momento_central_absoluto_13': np.mean(np.abs(dados - np.mean(dados))**13),
-        'momento_central_absoluto_14': np.mean(np.abs(dados - np.mean(dados))**14),
-        'momento_central_absoluto_15': np.mean(np.abs(dados - np.mean(dados))**15),
-        'momento_central_absoluto_16': np.mean(np.abs(dados - np.mean(dados))**16),
-        'momento_central_absoluto_17': np.mean(np.abs(dados - np.mean(dados))**17),
-        'momento_central_absoluto_18': np.mean(np.abs(dados - np.mean(dados))**18),
-        'momento_central_absoluto_19': np.mean(np.abs(dados - np.mean(dados))**19),
-        'momento_central_absoluto_20': np.mean(np.abs(dados - np.mean(dados))**20),
-        'momento_central_absoluto_21': np.mean(np.abs(dados - np.mean(dados))**21),
-        'momento_central_absoluto_22': np.mean(np.abs(dados - np.mean(dados))**22),
-        'momento_central_absoluto_23': np.mean(np.abs(dados - np.mean(dados))**23),
-        'momento_central_absoluto_24': np.mean(np.abs(dados - np.mean(dados))**24),
-        'momento_central_absoluto_25': np.mean(np.abs(dados - np.mean(dados))**25),
-        'momento_central_absoluto_26': np.mean(np.abs(dados - np.mean(dados))**26),
-        'momento_central_absoluto_27': np.mean(np.abs(dados - np.mean(dados))**27),
-        'momento_central_absoluto_28': np.mean(np.abs(dados - np.mean(dados))**28),
-        'momento_central_absoluto_29': np.mean(np.abs(dados - np.mean(dados))**29),
-        'momento_central_absoluto_30': np.mean(np.abs(dados - np.mean(dados))**30),
-        'momento_central_absoluto_31': np.mean(np.abs(dados - np.mean(dados))**31),
-        'momento_central_absoluto_32': np.mean(np.abs(dados - np.mean(dados))**32),
-        'momento_central_absoluto_33': np.mean(np.abs(dados - np.mean(dados))**33),
-        'momento_central_absoluto_34': np.mean(np.abs(dados - np.mean(dados))**34),
-        'momento_central_absoluto_35': np.mean(np.abs(dados - np.mean(dados))**35),
-        'momento_central_absoluto_36': np.mean(np.abs(dados - np.mean(dados))**36),
-        'momento_central_absoluto_37': np.mean(np.abs(dados - np.mean(dados))**37),
-        'momento_central_absoluto_38': np.mean(np.abs(dados - np.mean(dados))**38),
-        'momento_central_absoluto_39': np.mean(np.abs(dados - np.mean(dados))**39),
-        'momento_central_absoluto_40': np.mean(np.abs(dados - np.mean(dados))**40),
-        'momento_central_absoluto_41': np.mean(np.abs(dados - np.mean(dados))**41),
-        'momento_central_absoluto_42': np.mean(np.abs(dados - np.mean(dados))**42),
-        'momento_central_absoluto_43': np.mean(np.abs(dados - np.mean(dados))**43),
-        'momento_central_absoluto_44': np.mean(np.abs(dados - np.mean(dados))**44),
-        'momento_central_absoluto_45': np.mean(np.abs(dados - np.mean(dados))**45),
-        'momento_central_absoluto_46': np.mean(np.abs(dados - np.mean(dados))**46),
-        'momento_central_absoluto_47': np.mean(np.abs(dados - np.mean(dados))**47),
-        'momento_central_absoluto_48': np.mean(np.abs(dados - np.mean(dados))**48),
-        'momento_central_absoluto_49': np.mean(np.abs(dados - np.mean(dados))**49),
-        'momento_central_absoluto_50': np.mean(np.abs(dados - np.mean(dados))**50),
-        'momento_central_absoluto_51': np.mean(np.abs(dados - np.mean(dados))**51),
-        'momento_central_absoluto_52': np.mean(np.abs(dados - np.mean(dados))**52),
-        'momento_central_absoluto_53': np.mean(np.abs(dados - np.mean(dados))**53),
-        'momento_central_absoluto_54': np.mean(np.abs(dados - np.mean(dados))**54),
-        'momento_central_absoluto_55': np.mean(np.abs(dados - np.mean(dados))**55),
-        'momento_central_absoluto_56': np.mean(np.abs(dados - np.mean(dados))**56),
-        'momento_central_absoluto_57': np.mean(np.abs(dados - np.mean(dados))**57),
-        'momento_central_absoluto_58': np.mean(np.abs(dados - np.mean(dados))**58),
-        'momento_central_absoluto_59': np.mean(np.abs(dados - np.mean(dados))**59),
-        'momento_central_absoluto_60': np.mean(np.abs(dados - np.mean(dados))**60),
-        'momento_central_absoluto_61': np.mean(np.abs(dados - np.mean(dados))**61),
-        'momento_central_absoluto_62': np.mean(np.abs(dados - np.mean(dados))**62),
-        'momento_central_absoluto_63': np.mean(np.abs(dados - np.mean(dados))**63),
-        'momento_central_absoluto_64': np.mean(np.abs(dados - np.mean(dados))**64),
-        'momento_central_absoluto_65': np.mean(np.abs(dados - np.mean(dados))**65),
-        'momento_central_absoluto_66': np.mean(np.abs(dados - np.mean(dados))**66),
-        'momento_central_absoluto_67': np.mean(np.abs(dados - np.mean(dados))**67),
-        'momento_central_absoluto_68': np.mean(np.abs(dados - np.mean(dados))**68),
-        'momento_central_absoluto_69': np.mean(np.abs(dados - np.mean(dados))**69),
-        'momento_central_absoluto_70': np.mean(np.abs(dados - np.mean(dados))**70),
-        'momento_central_absoluto_71': np.mean(np.abs(dados - np.mean(dados))**71),
-        'momento_central_absoluto_72': np.mean(np.abs(dados - np.mean(dados))**72),
-        'momento_central_absoluto_73': np.mean(np.abs(dados - np.mean(dados))**73),
-        'momento_central_absoluto_74': np.mean(np.abs(dados - np.mean(dados))**74),
-        'momento_central_absoluto_75': np.mean(np.abs(dados - np.mean(dados))**75),
-        'momento_central_absoluto_76': np.mean(np.abs(dados - np.mean(dados))**76),
-        'momento_central_absoluto_77': np.mean(np.abs(dados - np.mean(dados))**77),
-        'momento_central_absoluto_78': np.mean(np.abs(dados - np.mean(dados))**78),
-        'momento_central_absoluto_79': np.mean(np.abs(dados - np.mean(dados))**79),
-        'momento_central_absoluto_80': np.mean(np.abs(dados - np.mean(dados))**80),
-        'momento_central_absoluto_81': np.mean(np.abs(dados - np.mean(dados))**81),
-        'momento_central_absoluto_82': np.mean(np.abs(dados - np.mean(dados))**82),
-        'momento_central_absoluto_83': np.mean(np.abs(dados - np.mean(dados))**83),
-        'momento_central_absoluto_84': np.mean(np.abs(dados - np.mean(dados))**84),
-        'momento_central_absoluto_85': np.mean(np.abs(dados - np.mean(dados))**85),
-        'momento_central_absoluto_86': np.mean(np.abs(dados - np.mean(dados))**86),
-        'momento_central_absoluto_87': np.mean(np.abs(dados - np.mean(dados))**87),
-        'momento_central_absoluto_88': np.mean(np.abs(dados - np.mean(dados))**88),
-        'momento_central_absoluto_89': np.mean(np.abs(dados - np.mean(dados))**89),
-        'momento_central_absoluto_90': np.mean(np.abs(dados - np.mean(dados))**90),
-        'momento_central_absoluto_91': np.mean(np.abs(dados - np.mean(dados))**91),
-        'momento_central_absoluto_92': np.mean(np.abs(dados - np.mean(dados))**92),
-        'momento_central_absoluto_93': np.mean(np.abs(dados - np.mean(dados))**93),
-        'momento_central_absoluto_94': np.mean(np.abs(dados - np.mean(dados))**94),
-        'momento_central_absoluto_95': np.mean(np.abs(dados - np.mean(dados))**95),
-        'momento_central_absoluto_96': np.mean(np.abs(dados - np.mean(dados))**96),
-        'momento_central_absoluto_97': np.mean(np.abs(dados - np.mean(dados))**97),
-        'momento_central_absoluto_98': np.mean(np.abs(dados - np.mean(dados))**98),
-        'momento_central_absoluto_99': np.mean(np.abs(dados - np.mean(dados))**99),
-        'momento_central_absoluto_100': np.mean(np.abs(dados - np.mean(dados))**100)
-    }
+    """Calcula as 169 features autênticas (123 tempo + 46 frequência) baseadas no artigo Sensors 2024, 24, 5400"""
+    dados = np.array(dados)
+    N = len(dados)
+    if N < 3:
+        dados = np.zeros(3)
+        N = 3
+        
+    features = {}
+    
+    # Pre-computations
+    mean_val = np.mean(dados)
+    var_val = np.var(dados)
+    std_val = np.std(dados)
+    rms_val = np.sqrt(np.mean(dados**2))
+    max_val = np.max(dados)
+    min_val = np.min(dados)
+    max_abs = np.max(np.abs(dados))
+    mean_abs = np.mean(np.abs(dados))
+    
+    # Safe denominators
+    std_s = std_val if std_val != 0 else 1e-10
+    rms_s = rms_val if rms_val != 0 else 1e-10
+    mean_s = mean_val if mean_val != 0 else 1e-10
+    m_abs_s = mean_abs if mean_abs != 0 else 1e-10
+    max_abs_s = max_abs if max_abs != 0 else 1e-10
+    
+    # --- TEMPO (T1 a T14) ---
+    features['T1_Mean'] = mean_val
+    features['T2_Variance'] = var_val
+    features['T3_STD'] = std_val
+    features['T4_RMS'] = rms_val
+    features['T5_Max'] = max_val
+    features['T6_Kurtosis'] = float(stats.kurtosis(dados, fisher=False))
+    features['T7_Skewness'] = float(stats.skew(dados))
+    
+    # T8_EO: Energy Operator
+    eo_vals = dados[1:-1]**2 - dados[:-2]*dados[2:]
+    eo_mean = np.mean(eo_vals)
+    eo_num = np.sum((eo_vals - eo_mean)**4)
+    eo_den = (np.sum((eo_vals - eo_mean)**2))**2
+    features['T8_EO'] = eo_num / (eo_den + 1e-10)
+    
+    features['T9_Mean_Abs'] = mean_abs
+    
+    # T10_SRAV
+    srav = (np.mean(np.sqrt(np.abs(dados))))**2
+    features['T10_SRAV'] = srav
+    srav_s = srav if srav != 0 else 1e-10
+    
+    features['T11_SF'] = rms_val / m_abs_s
+    features['T12_IF'] = max_val / m_abs_s
+    features['T13_CF'] = max_val / rms_s
+    features['T14_CLF'] = max_val / srav_s
+    
+    # --- TEMPO (T15 a T20) ---
+    features['T15_CPT1'] = np.sum(np.log(np.abs(dados) + 1)) / (N * np.log(std_val + 1) + 1e-10)
+    features['T16_CPT2'] = np.sum(np.exp(np.clip(dados, -700, 700))) / (N * np.exp(np.clip(std_val, -700, 700)) + 1e-10)
+    features['T17_CPT3'] = np.sum(np.sqrt(np.abs(dados))) / (N * var_val + 1e-10)
+    features['T18_MSE'] = np.mean((dados - mean_val)**2)
+    features['T19_LLR'] = np.sum(np.log(np.abs(dados) + 1)) / (np.log(std_val + 1e-10) + 1e-10)
+    features['T20_SDIF'] = std_val / m_abs_s
+    
+    # --- TEMPO (T21 a T40) ---
+    features['T21_FIFTHM'] = np.mean((dados - mean_val)**5)
+    features['T22_SIXTHM'] = np.mean((dados - mean_val)**6)
+    features['T23_NM5'] = features['T21_FIFTHM'] / (std_s**5)
+    features['T24_KTHCM'] = np.mean((dados - mean_val)**3)
+    
+    features['T25_PI'] = max_val / mean_s
+    features['T26_MI'] = max_val / (srav_s + 1e-10)
+    features['T27_MDR'] = mean_val / std_s
+    features['T28_DVARV'] = np.sum(np.diff(dados)**2) / max(N-2, 1)
+    features['T29_Min'] = min_val
+    features['T30_Peak'] = 0.5 * (max_val - min_val)
+    features['T31_P2P'] = max_val - min_val
+    
+    hist_lb = min_val - 0.5 * (max_val - min_val) / max(N-1, 1)
+    hist_ub = max_val + 0.5 * (max_val - min_val) / max(N-1, 1)
+    features['T32_Hist_LB'] = hist_lb
+    features['T33_Hist_UB'] = hist_ub
+    
+    features['T34_LF'] = max_abs / srav_s
+    features['T35_NNNL'] = np.log(std_s / rms_s)
+    features['T36_WI'] = rms_val / mean_s
+    
+    # Entropias
+    hist_p, _ = np.histogram(dados, bins='auto', density=True)
+    hist_p = hist_p[hist_p > 0]
+    features['T37_Shannon_Entropy'] = -np.sum(hist_p * np.log2(hist_p))
+    features['T38_LEE'] = np.sum(np.log(dados**2 + 1e-10))
+    p_thresh = 0.2
+    features['T39_Threshold_Entropy'] = np.sum(np.abs(dados) > p_thresh)
+    features['T40_Sure_Entropy'] = N - np.sum(np.abs(dados) <= p_thresh) + np.sum(np.minimum(dados**2, p_thresh**2))
+    
+    # --- TEMPO (T41 a T66) ---
+    features['T41_Norm_Entropy'] = np.sum(np.abs(dados)**p_thresh)
+    
+    dx = np.diff(dados)
+    sign_changes = np.diff(np.sign(dx))
+    features['T42_SSC'] = np.sum(np.abs(sign_changes) == 2)
+    features['T43_ZC'] = np.sum(np.diff(np.sign(dados)) != 0)
+    
+    features['T44_Wilson_Amplitude'] = np.sum(np.abs(dx) >= p_thresh)
+    features['T45_MYOP'] = np.sum(np.abs(dados) >= p_thresh) / N
+    features['T46_Wavelength'] = np.sum(np.abs(dx))
+    features['T47_Log_Detector'] = np.exp(np.mean(np.log(np.abs(dados) + 1e-10)))
+    features['T48_MA'] = np.sum(np.abs(dx))
+    features['T49_Energy'] = np.sum(dados**2)
+    features['T50_Integrated_Signal'] = np.sum(np.abs(dados))
+    
+    weights1 = np.ones(N) * 0.5
+    weights1[int(0.25*N):int(0.75*N)] = 1
+    features['T51_MMAV1'] = np.mean(weights1 * np.abs(dados))
+    
+    weights2 = np.zeros(N)
+    for i in range(N):
+        if int(0.25*N) <= i <= int(0.75*N):
+            weights2[i] = 1
+        elif i < int(0.25*N):
+            weights2[i] = 4 * i / max(N, 1)
+        else:
+            weights2[i] = 4 * (i - N) / max(N, 1)
+    features['T52_MMAV2'] = np.mean(np.abs(dados) * weights2)
+    features['T53_MAVSLP'] = features['T51_MMAV1'] - features['T52_MMAV2']
+    features['T54_DRMS'] = rms_val - (np.sqrt(np.mean(dados[:-1]**2)) if N>1 else rms_val)
+    features['T55_RSSQ'] = np.sqrt(np.sum(dados**2))
+    features['T56_WSSRA'] = np.mean(np.sqrt(np.abs(dados)))
+    features['T57_LogRMS'] = np.log(rms_s)
+    features['T58_CVS'] = np.sum(dados**2) / max(N-1, 1)
+    features['T59_AAC'] = np.sum(np.abs(dx)) / max(N-1, 1)
+    
+    # T60_WNLL: Weibull Negative Log-Likelihood (simplificado para estabilidade numérica)
+    eta = mean_abs if mean_abs > 1e-10 else 1e-10
+    shape_k = 2.0  # Parâmetro de forma padrão Weibull
+    abs_dados = np.abs(dados) + 1e-10
+    t60_val = -np.sum(np.log(shape_k / eta) + (shape_k - 1) * np.log(abs_dados / eta) - (abs_dados / eta)**shape_k)
+    features['T60_WNLL'] = float(np.clip(t60_val, -1e15, 1e15))
+    
+    features['T61_V_ORDER3'] = np.cbrt(np.mean(np.abs(dados)**3))
+    features['T62_MFL'] = np.log10(np.sqrt(np.sum(dx**2)) + 1e-10)
+    features['T63_DASDV'] = np.sqrt(np.sum(dx**2) / max(N-1, 1))
+    features['T64_TM'] = np.mean(dados**3)
+    features['T65_ACF'] = np.sum(dados[1:] * dados[:-1]) / max(N-1, 1)
+    features['T66_ADF'] = 1 / (std_s * np.sqrt(2*np.pi)) * np.exp(-0.5 * ((features['T31_P2P'])/(std_s))**2)
+
+    # --- TEMPO (T67 a T86) ---
+    rot_thresh = 0.7 * max_val
+    features['T67_NROT'] = np.sum(dados > rot_thresh) / N
+    features['T68_SOP'] = np.sum(np.abs(dx)) / max(N-1, 1)
+    features['T69_meanWavelength'] = (2 * np.pi * mean_val) / (features['T68_SOP'] + 1e-10)
+    
+    picos_idx, _ = find_peaks(dados)
+    vales_idx, _ = find_peaks(-dados)
+    
+    if len(picos_idx) > 1:
+        features['T70_MSBP'] = np.mean(np.diff(picos_idx))
+    else:
+        features['T70_MSBP'] = 0
+        
+    rpi_mean = np.mean(dados[picos_idx]) if len(picos_idx) > 0 else 0
+    rvi_mean = np.mean(dados[vales_idx]) if len(vales_idx) > 0 else 0
+    
+    features['T71_NRZDIN'] = (np.sum(dados[picos_idx]) - rvi_mean) / (2 * N) if len(picos_idx)>0 else 0
+    features['T72_Rpm'] = np.sum(dados[picos_idx]) / N if len(picos_idx)>0 else 0
+    features['T73_Rvm'] = np.sum(dados[vales_idx]) / N if len(vales_idx)>0 else 0
+    
+    if len(picos_idx) >= 3 and len(vales_idx) >= 3:
+        r3z = dados[picos_idx[2]] - dados[vales_idx[2]]
+        features['T74_RHZ'] = r3z / N
+    else:
+        features['T74_RHZ'] = 0
+        
+    features['T75_NPP'] = len(picos_idx)
+    
+    crossings = np.where(np.diff(np.sign(dados - mean_val)))[0]
+    features['T76_Sm'] = np.mean(np.diff(crossings)) if len(crossings) > 1 else 0
+    features['T77_PC'] = 1 / (features['T76_Sm'] + 1e-10)
+    features['T78_PSF'] = min_val / max_abs_s
+    features['T79_RLP'] = np.mean(np.sqrt(dx**2 + 1))
+    
+    if N > 2:
+        features['T80_Rp'] = np.sum(2*dados[1:-1] - dados[:-2] - dados[2:]) / (max(N-2, 1) * N**2)
+    else:
+        features['T80_Rp'] = 0
+        
+    features['T81_SFP'] = mean_val / (features['T76_Sm'] + 1e-10)
+    theta_m = np.mean(dx)
+    features['T82_SlopeRMS'] = 2 * np.sqrt((1/(max(N-1, 1))) * np.sum((dx - theta_m)**2))
+    features['T83_SMR'] = np.mean(np.arctan(dx))
+    
+    inflections = np.sum(np.diff(np.sign(np.diff(dx))) != 0) if N > 2 else 0
+    features['T84_Mean_Inflection'] = inflections / N
+    features['T85_NRZISO'] = (np.sum(dados[picos_idx]) - rvi_mean) / N if len(picos_idx)>0 else 0
+    features['T86_WF'] = np.sum(np.sqrt(dx**2 + 1) * 2) / (mean_s * max(N-1, 1))
+
+    # --- TEMPO (T87 a T107) tsfresh ---
+    lag = 1
+    if N > lag:
+        num_agga = np.sum((dados[:-lag] - mean_val) * (dados[lag:] - mean_val))
+        den_agga = (N - lag) * var_val
+        features['T87_AGGA'] = num_agga / (den_agga + 1e-10)
+    else:
+        features['T87_AGGA'] = 0
+        
+    if N > 2*lag:
+        features['T88_C3'] = np.sum(dados[2*lag:] * dados[lag:-lag] * dados[:-2*lag]) / (N - 2*lag)
+    else:
+        features['T88_C3'] = 0
+        
+    features['T89_CAM'] = np.sum(dados > mean_val)
+    features['T90_CBM'] = np.sum(dados < mean_val)
+    features['T91_FLOM'] = np.argmax(dados) / N
+    features['T92_FLOMIN'] = np.argmin(dados) / N
+    
+    uniques, counts = np.unique(dados, return_counts=True)
+    features['T93_HD'] = 1 if len(uniques) != N else 0
+    features['T94_HDMAX'] = 1 if np.sum(dados == max_val) >= 2 else 0
+    features['T95_HDMIN'] = 1 if np.sum(dados == min_val) >= 2 else 0
+    features['T96_LSD'] = 1 if std_val > 0.2 * (max_val - min_val) else 0
+    
+    features['T97_LLOM'] = (N - 1 - np.argmax(dados[::-1])) / N
+    features['T98_LLOMIN'] = (N - 1 - np.argmin(dados[::-1])) / N
+    
+    above = dados > mean_val
+    below = dados < mean_val
+    features['T99_LSAM'] = max((sum(1 for _ in g) for k, g in itertools.groupby(above) if k), default=0)
+    features['T100_LSBM'] = max((sum(1 for _ in g) for k, g in itertools.groupby(below) if k), default=0)
+    
+    if N > 2:
+        features['T101_MSDC'] = np.mean(0.5 * (dados[2:] - 2*dados[1:-1] + dados[:-2]))
+    else:
+        features['T101_MSDC'] = 0
+        
+    recurring_vals = counts[counts > 1]
+    total_recurring = np.sum(recurring_vals)
+    features['T102_PRDAD'] = total_recurring / N
+    features['T103_PRVAV'] = len(recurring_vals) / len(uniques) if len(uniques) > 0 else 0
+    features['T104_RC'] = np.sum((dados >= (mean_val - std_val)) & (dados < (mean_val + std_val)))
+    features['T105_RBRS'] = np.sum(np.abs(dados - mean_val) > std_val) / N
+    features['T106_SORDP'] = np.sum(uniques[counts > 1] * counts[counts > 1])
+    features['T107_SORV'] = np.sum(counts[counts > 1])
+
+    # --- TEMPO (T108 a T123) ---
+    features['T108_ffbb'] = features['T6_Kurtosis'] * features['T13_CF'] / std_s
+    features['T109_Talaf'] = np.log(np.abs(features['T6_Kurtosis'] + rms_val) + 1e-10)
+    features['T110_Thikat'] = np.log(np.abs(features['T6_Kurtosis']*features['T13_CF'] + rms_val*features['T30_Peak']) + 1e-10)
+    features['T111_Siana'] = np.log(np.abs(features['T13_CF']*features['T6_Kurtosis'] / (features['T30_Peak']*rms_s + 1e-10)) + 1e-10)
+    features['T112_Inthar'] = np.log(np.abs(features['T30_Peak']*features['T6_Kurtosis'] / (features['T13_CF']*rms_s*features['T12_IF'] + 1e-10)) + 1e-10)
+    
+    # Frames (Nhop = 256 or N if N is smaller)
+    nhop = min(256, N)
+    l_frames = N // nhop
+    if l_frames > 0:
+        frames = dados[:l_frames*nhop].reshape(l_frames, nhop)
+        ap = np.mean(np.mean(np.abs(frames)**2, axis=1))
+        env = np.sqrt(ap)
+        zcrn = np.mean(np.sum(np.abs(np.diff(np.sign(frames), axis=1)) > 0, axis=1) / (2*nhop))
+        tc = np.sum(np.arange(1, l_frames+1) * np.sum(np.abs(np.diff(np.sign(frames), axis=1)) > 0, axis=1)) / (np.sum(np.sum(np.abs(np.diff(np.sign(frames), axis=1)) > 0, axis=1)) + 1e-10)
+    else:
+        ap = np.mean(np.abs(dados)**2)
+        env = np.sqrt(ap)
+        zcrn = np.sum(np.abs(np.diff(np.sign(dados))) > 0) / (2*N)
+        tc = 0
+        
+    features['T113_AP'] = ap
+    features['T114_Env'] = env
+    features['T115_ZCRn'] = zcrn
+    features['T116_SSI'] = np.sum(np.abs(dados)**2)
+    
+    idx_max = np.argmax(dados)
+    idx_min = np.argmin(dados)
+    features['T117_LAT'] = np.log10(np.abs(idx_max - idx_min) + 1e-10)
+    features['T118_TC'] = tc
+    
+    # HR
+    ac_full = np.correlate(dados, dados, mode='full')
+    ac = ac_full[len(ac_full)//2:]
+    features['T119_HR'] = np.max(ac[1:]) / (ac[0] + 1e-10) if len(ac) > 1 else 0
+    
+    # HZCRR and LSTER
+    ssi_frames = np.sum(np.abs(frames)**2, axis=1) if l_frames > 0 else np.array([features['T116_SSI']])
+    hzcrr = np.mean(np.sign(ssi_frames - 1.5 * np.mean(ssi_frames)) + 1) / 2
+    lster = np.mean(np.sign(0.5 * np.mean(ssi_frames) - ssi_frames) + 1) / 2
+    features['T120_HZCRR'] = hzcrr
+    features['T121_LSTER'] = lster
+    features['T122_INDI'] = rms_val / std_s
+    features['T123_ffaa'] = max_val / (std_s * features['T22_SIXTHM'] + 1e-10)
+
+    # === FREQUÊNCIA (F1 a F46) ===
+    fs = 1.0  
+    # 1. FFT
+    Y_vals = np.abs(np.fft.rfft(dados))
+    f_vals = np.fft.rfftfreq(N, d=1/fs)
+    K = len(Y_vals)
+    Y_sum = np.sum(Y_vals) + 1e-10
+    
+    # 2. PSD
+    f_psd, P_vals = welch(dados, fs=fs, nperseg=min(256, N))
+    KP = len(P_vals)
+    P_sum = np.sum(P_vals) + 1e-10
+    
+    F1 = np.sum(Y_vals) / K
+    F2 = np.sum((Y_vals - F1)**2) / max(K-1, 1)
+    F3 = np.sum((Y_vals - F1)**3) / (K * (np.sqrt(F2)**3 + 1e-10))
+    F4 = np.sum((Y_vals - F1)**4) / (K * (F2**2 + 1e-10))
+    F5 = np.sum(f_vals * Y_vals) / Y_sum
+    F6 = np.sqrt(np.sum((f_vals - F5)**2 * Y_vals) / Y_sum)
+    F7 = np.sqrt(np.sum(f_vals**2 * Y_vals) / Y_sum)
+    
+    features['F1_Mean_Freq'] = F1
+    features['F2_Var_Freq'] = F2
+    features['F3_Skew_Freq'] = F3
+    features['F4_Kurt_Freq'] = F4
+    features['F5_Central_Freq'] = F5
+    features['F6_STDF'] = F6
+    features['F7_RMSF'] = F7
+    
+    features['F8_CP1'] = np.sum((f_vals - F5)**3 * Y_vals) / (K * F6**3 + 1e-10)
+    features['F9_CP2'] = F6 / (F5 + 1e-10)
+    features['F10_CP3'] = np.sum(np.sqrt(np.abs(f_vals - F5)) * Y_vals) / (K * np.sqrt(F6) + 1e-10)
+    features['F11_CP4'] = np.sum((f_vals - F5)**3 * Y_vals) / (K * F6**2 + 1e-10)
+    features['F12_CP5'] = np.sqrt(np.sum(f_vals**4 * Y_vals) / (np.sum(f_vals**2 * Y_vals) + 1e-10))
+    
+    F13 = np.sum(np.arange(1, K+1) * Y_vals) / Y_sum
+    F14 = np.sqrt(np.sum((np.arange(1, K+1) - F13)**2 * Y_vals) / Y_sum)
+    Pn = Y_vals / Y_sum
+    F15 = -np.sum(Pn[Pn > 0] * np.log2(Pn[Pn > 0]))
+    
+    features['F13_Spectral_Centroid'] = F13
+    features['F14_Spectral_Spread'] = F14
+    features['F15_Spectral_Entropy'] = F15
+    
+    F16 = np.sum(P_vals)
+    features['F16_Total_Power'] = F16
+    # F17: Frequência onde a PSD acumulada atinge 50% da potência total
+    cum_psd = np.cumsum(P_vals)
+    median_idx = np.searchsorted(cum_psd, 0.5 * cum_psd[-1]) if cum_psd[-1] > 0 else 0
+    features['F17_Median_Freq'] = float(f_psd[min(median_idx, len(f_psd)-1)])
+    features['F18_PKF'] = f_psd[np.argmax(P_vals)]
+    
+    F19 = np.sum(P_vals * f_psd)
+    F20 = np.sum(P_vals * f_psd**2)
+    F21 = np.sum(P_vals * f_psd**3)
+    F22 = np.sum(P_vals * f_psd**4)
+    
+    features['F19_Spect_M1'] = F19
+    features['F20_Spect_M2'] = F20
+    features['F21_Spect_M3'] = F21
+    features['F22_Spect_M4'] = F22
+    
+    features['F23_VCF'] = F20 / (F16 + 1e-10) - (F19 / (F16 + 1e-10))**2
+    features['F24_Freq_Deform'] = np.sqrt(F20 / (F16 + 1e-10)) / (F19 / (F16 + 1e-10) + 1e-10)
+    
+    P_low = np.sum(P_vals[:KP//2])
+    P_high = np.sum(P_vals[KP//2:])
+    features['F25_FR'] = P_low / (P_high + 1e-10)
+    
+    # Harmônicos
+    Ah = Y_vals[::2]
+    fh = f_vals[::2]
+    NH = len(Ah)
+    sum_Ah = np.sum(Ah) + 1e-10
+    
+    LHSCl = np.sum(fh * Ah) / sum_Ah
+    features['F26_HSC'] = LHSCl
+    
+    # Approx HSD, HSS, HSV for single frame (entire signal)
+    SEh = np.zeros_like(Ah)
+    if NH > 1:
+        SEh[0] = 0.5 * (Ah[0] + Ah[1])
+        if NH > 2:
+            SEh[1:-1] = (Ah[:-2] + Ah[1:-1] + Ah[2:]) / 3
+        SEh[-1] = 0.5 * (Ah[-2] + Ah[-1])
+    else:
+        SEh[0] = Ah[0] if NH > 0 else 0
+        
+    features['F27_HSD'] = np.sum(np.abs(np.log10(Ah + 1e-10) - np.log10(SEh + 1e-10))) / (np.sum(np.log10(Ah + 1e-10)) + 1e-10)
+    features['F28_HSS'] = (1 / (LHSCl + 1e-10)) * np.sqrt(np.sum((fh - LHSCl)**2 * Ah**2) / (np.sum(Ah**2) + 1e-10))
+    features['F29_HSV'] = 1 - (np.sum(Ah[:-1] * Ah[1:]) / (np.sqrt(np.sum(Ah[:-1]**2)) * np.sqrt(np.sum(Ah[1:]**2)) + 1e-10)) if NH > 1 else 0
+    
+    # SF (Spectral Flux)
+    features['F30_SF'] = np.sum((np.log(Y_vals[1:] + 1e-10) - np.log(Y_vals[:-1] + 1e-10))**2) / max(K-1, 1)
+    
+    xk_prime = np.diff(Y_vals)
+    features['F31_FC'] = np.sum(xk_prime * Y_vals[1:]) / (2*np.pi * np.sum(Y_vals**2) + 1e-10)
+    features['F32_MSF'] = np.sum(xk_prime**2) / (4*np.pi**2 * np.sum(Y_vals**2) + 1e-10)
+    features['F33_RMSF2'] = np.sqrt(features['F32_MSF'])
+    features['F34_GM'] = np.sum(f_vals * Y_vals) / Y_sum
+    
+    F34_mean = features['F34_GM']
+    features['F35_STDA'] = np.sqrt(np.sum((f_vals - F34_mean)**2 * Y_vals) / max(K, 1))
+    
+    F36 = np.sqrt(np.sum(f_vals**2 * Y_vals) / Y_sum)
+    F37 = np.sqrt(np.sum(f_vals**4 * Y_vals) / (np.sum(f_vals**2 * Y_vals) + 1e-10))
+    F38 = np.sum(f_vals**2 * Y_vals) / np.sqrt(Y_sum * np.sum(f_vals**4 * Y_vals) + 1e-10)
+    
+    features['F36_ffcc'] = F36
+    features['F37_ffdd'] = F37
+    features['F38_ffee'] = F38
+    features['F39_ffgg'] = F36 / (features['F35_STDA'] + 1e-10)
+    
+    features['F40_ASE'] = np.sum(P_vals)
+    features['F41_ASF'] = np.exp(np.mean(np.log(P_vals + 1e-10))) / (np.mean(P_vals) + 1e-10)
+    features['F42_ASS'] = np.sqrt(np.sum((np.log2((f_psd+1e-10)/1000) - np.mean(np.log2((f_psd+1e-10)/1000)))**2 * P_vals) / P_sum)
+    features['F43_SC'] = np.sum(f_psd * P_vals) / P_sum
+    features['F44_SNR'] = F1 / (F36 + 1e-10)
+    # F45: Frequência abaixo da qual se concentra 85% da energia espectral
+    cum_Y = np.cumsum(np.abs(Y_vals))
+    srf_idx = np.searchsorted(cum_Y, 0.85 * cum_Y[-1]) if cum_Y[-1] > 0 else 0
+    features['F45_SRF'] = float(f_vals[min(srf_idx, len(f_vals)-1)])
+    
+    # F46: Upper Limit of Harmonicity — frequência do maior harmônico
+    max_h_idx = np.argmax(Ah) if len(Ah) > 0 else 0
+    fulh = float(fh[max_h_idx]) if len(Ah) > 0 else 0.0
+    features['F46_ULH'] = fulh
+
+    return features
 
 # ============================================================================
 # FUNÇÃO 1: EXTRAÇÃO CONSOLIDADA (features_sem_relief.py original)
@@ -346,8 +596,9 @@ def salvar_features_completas():
     features_exemplo = calcular_features_completas(np.array([1, 2, 3, 4, 5]))
     colunas_features = list(features_exemplo.keys())
     
-    # Cria DataFrame com todas as features
+    # Cria DataFrame com todas as features e arredonda para limpeza visual
     df_features = pd.DataFrame(todas_features, columns=colunas_features)
+    df_features = df_features.round(6)  # Reduz poluição decimal no arquivo
     df_features['segmento'] = nomes_segmentos
     df_features['condicao'] = condicoes
     df_features['label'] = labels
@@ -448,21 +699,14 @@ def extrair_features_por_segmento(pasta_condicao):
             # Calcula todas as features
             features = calcular_features_completas(dados)
             
-            # Cria DataFrame com as features
+            # Cria DataFrame APENAS com as 169 features numéricas
             df_features = pd.DataFrame([features])
-            df_features['segmento'] = nome_segmento
-            df_features['condicao'] = nome_condicao
+            # Garante que todos os valores são numéricos
+            for col in df_features.columns:
+                df_features[col] = pd.to_numeric(df_features[col], errors='coerce').fillna(0.0)
+            df_features = df_features.round(6)
             
-            # Define label baseado no nome da pasta
-            nome_pasta = nome_condicao.lower()
-            if 'h' in nome_pasta or 'normal' in nome_pasta:
-                df_features['label'] = 0  # Estado normal
-            elif 'fault' in nome_pasta or 'crack' in nome_pasta or 'erosion' in nome_pasta or 'unbalance' in nome_pasta:
-                df_features['label'] = 1  # Estado com falha
-            else:
-                df_features['label'] = 0  # Padrão como normal
-            
-            # Salva features do segmento individual
+            # Salva features do segmento individual (APENAS NUMEROS)
             caminho_segmento = os.path.join(pasta_condicao_features, f'features_{nome_segmento}.csv')
             df_features.to_csv(caminho_segmento, index=False)
             
@@ -477,7 +721,7 @@ def extrair_features_por_segmento(pasta_condicao):
             arquivos_erro += 1
             continue
     
-    print(f"  ✓ Concluído: {arquivos_processados} arquivos processados, {arquivos_erro} erros")
+    print(f"  > Concluído: {arquivos_processados} arquivos processados, {arquivos_erro} erros")
     return arquivos_processados, arquivos_erro
 
 # ============================================================================
